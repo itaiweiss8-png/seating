@@ -3,7 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="מפת ישיבה">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<link rel="icon" type="image/png" href="apple-touch-icon.png?v=2">
 <title>מפת ישיבה</title>
 <meta name="claude:search" content="תוכנת שיבוץ מקומות: משרטטים חדר עם שולחנות של חמישה מקומות, עמודי תמך, ריבוע מרכזי ותמונה, ומשבצים אנשים. Seating chart and floor plan editor.">
 <style>
@@ -35,7 +36,21 @@ dialog::backdrop{background:#0006}
 svg,#ghost{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #ghost,#menu{position:fixed;z-index:20}#ghost{pointer-events:none;transform:translate(-50%,-150%);background:var(--acc);color:var(--room);padding:6px 14px;border-radius:99px;white-space:nowrap}
 #toast{pointer-events:none}#undo{pointer-events:auto}
-</style></head><body>
+</style><link href="https://fonts.googleapis.com/css2?family=Playpen+Sans+Hebrew:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root,:root[data-theme=light]{--bg:#fbeed8;--room:#fffaf0;--ink:#4a2f22;--line:#a98467;--table:#e3b47c;--acc:#c65f43}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#2b201a;--room:#3a2c23;--ink:#f8e9d2;--line:#b59478;--table:#8a5f3d;--acc:#e48a68}}
+:root[data-theme=dark]{--bg:#2b201a;--room:#3a2c23;--ink:#f8e9d2;--line:#b59478;--table:#8a5f3d;--acc:#e48a68}
+body,button,input,select{font-family:'Playpen Sans Hebrew','Varela Round',system-ui,sans-serif}
+button,input,select{border:2px solid var(--ink);border-radius:18px 12px 20px 11px/12px 19px 11px 18px}
+button{box-shadow:2px 3px 0 var(--ink)}button:active{transform:translate(2px,3px);box-shadow:none}
+button.on{font-weight:700}
+dialog{border:3px solid var(--ink);border-radius:30px 24px 0 0}
+.nav{border-top:2px dashed var(--line)}
+svg .body{stroke:var(--ink);stroke-width:3;stroke-linejoin:round}svg .sel>.body{stroke:var(--acc);stroke-width:7}
+svg circle[data-seat]{filter:drop-shadow(2px 3px 0 #4a2f2255)}
+</style>
+</head><body>
 <div class="bar">
 <input id="q" placeholder="חיפוש שם" size="12"><span id="info">טוען…</span>
 </div>
@@ -58,7 +73,7 @@ svg,#ghost{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </dialog>
 <script>
 const $=id=>document.getElementById(id),svg=$('svg'),dlg=$('dlg');
-const DEPS={"ישראלית":"#2f6fd0","אנגלית":"#c43d4b","צרפתית":"#7a4fc0","ספרדית":"#d67a12","רוסית":"#238a52","חיצונית":"#0c8b9a","אחר":"#66737d"};
+const DEPS={"ישראלית":"#3f7292","אנגלית":"#b84a3c","צרפתית":"#8a5a8c","ספרדית":"#b96a1c","רוסית":"#4f7f43","חיצונית":"#2f7f76","אחר":"#7d6a5c"};
 for(const d in DEPS)$('dep').add(new Option(d));
 let items={},db=null,ready=false,edit=false,sel=null,seat=null,drag=null,chain=Promise.resolve(),delArm=false;
 let vb={x:-40,y:-40,w:1080,h:3080};
@@ -94,7 +109,7 @@ function draw(){
       h+=`<rect class="body" x="-142" y="-44" width="284" height="32" rx="6" transform="rotate(${r})" style="fill:var(--table)"/>`;
       SEATS.forEach((p,n)=>{
         const [x,y]=rt(...p),P=(i.seats||{})[n],hit=q&&P&&P.name.includes(q);
-        h+=`<circle data-seat="${n}" cx="${x}" cy="${y}" r="26" style="fill:${P?DEPS[P.dep]||'#66737d':n==4?'var(--table)':'var(--room)'};stroke:${hit?'#f5b400':'var(--line)'};stroke-width:${hit?10:3};stroke-dasharray:${n==4?'7 5':'none'}"/>`;
+        h+=`<circle data-seat="${n}" cx="${x}" cy="${y}" r="26" style="fill:${P?DEPS[P.dep]||'#7d6a5c':n==4?'var(--table)':'var(--room)'};stroke:${hit?'#f5b400':'var(--line)'};stroke-width:${hit?10:3};stroke-dasharray:${n==4?'7 5':'none'}"/>`;
         h+=P?`<text x="${x}" y="${y+4}" font-size="14" style="fill:#fff">${esc(P.name.split(' ')[0].slice(0,7))}</text>`:n==4?`<text x="${x}" y="${y+5}" font-size="14">ספייר</text>`:`<text x="${x}" y="${y+6}" font-size="17">${n+1}</text>`;
       });
     }
