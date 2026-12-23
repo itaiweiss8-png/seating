@@ -5,6 +5,7 @@
 <meta name="apple-mobile-web-app-title" content="מפת ישיבה">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <link rel="icon" type="image/png" href="apple-touch-icon.png?v=2">
+<link rel="manifest" href="manifest.json">
 <title>מפת ישיבה</title>
 <meta name="claude:search" content="תוכנת שיבוץ מקומות: משרטטים חדר עם שולחנות של חמישה מקומות, עמודי תמך, ריבוע מרכזי ותמונה, ומשבצים אנשים. Seating chart and floor plan editor.">
 <style>
@@ -49,17 +50,21 @@ dialog{border:3px solid var(--ink);border-radius:30px 24px 0 0}
 .nav{border-top:2px dashed var(--line)}
 svg .body{stroke:var(--ink);stroke-width:3;stroke-linejoin:round}svg .sel>.body{stroke:var(--acc);stroke-width:7}
 svg circle[data-seat]{filter:drop-shadow(2px 3px 0 #4a2f2255)}
+#legend{display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 8px;font-size:13px;border-bottom:2px dashed var(--line)}
+#legend i{display:inline-block;width:13px;height:13px;border-radius:50%;border:1.5px solid var(--ink);margin-inline-end:4px;vertical-align:-2px}
 </style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head><body>
 <div class="bar">
-<input id="q" placeholder="חיפוש שם" size="12"><span id="info">טוען…</span>
+<input id="q" placeholder="חיפוש שם" size="12"><button id="free">פנויים</button><button id="pdf">PDF</button><span id="info">טוען…</span>
 </div>
 <div class="bar" id="tools" hidden>
 <button data-add="table">+ שולחן</button><button data-add="pillar">+ עמוד תמך</button><button data-add="square">+ ריבוע</button><button data-add="pic">+ תמונה</button>
 <button id="bk">גיבוי</button><button id="rs">טען גיבוי</button><input id="file" type="file" accept=".json" hidden>
 <button id="reset">שחזור</button>
-<span id="selTools" hidden><button id="rot">סובב</button> <button id="big">הגדל</button> <button id="small">הקטן</button> <button id="del">מחק</button></span>
+<span id="selTools" hidden><button id="bare">עם / בלי כיסאות</button> <button id="rot">סובב</button> <button id="big">הגדל</button> <button id="small">הקטן</button> <button id="del">מחק</button></span>
 </div>
+<div id="legend"></div>
 <svg id="svg"></svg>
 <div id="toast" hidden><span id="msg"></span><button id="undo">בטל</button></div>
 <div class="bar nav"><button id="mView" class="on">שיבוץ</button><button id="mEdit">שרטוט</button>
@@ -69,8 +74,9 @@ svg circle[data-seat]{filter:drop-shadow(2px 3px 0 #4a2f2255)}
 <b id="ttl"></b>
 <div><label>שם מלא<input id="name"></label><label>טלפון<input id="phone" type="tel" dir="ltr"></label>
 <label>מחלקה<select id="dep"></select></label></div>
+<label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="unk" style="width:auto;min-height:0;margin:0"><span>בסימן שאלה (זמני / לא ידוע אם נמצא)</span></label>
 <label id="spareRow" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="spare" role="switch" switch style="width:auto;min-height:0;margin:0"><span id="spareTxt"></span></label>
-<button id="save" class="on">שמור</button> <button id="back">החזר למושב פנוי</button> <button id="clear">פנה מקום</button> <button id="cancel">ביטול</button>
+<button id="save" class="on">שמור</button> <button id="clear">פנה מקום</button> <button id="cancel">ביטול</button>
 </dialog>
 <script>
 const $=id=>document.getElementById(id),svg=$('svg'),dlg=$('dlg');
@@ -89,7 +95,7 @@ function persist(id){
    .then(count,()=>{$('info').textContent='השמירה נכשלה, נסה לערוך שוב'});
 }
 function count(){
-  const t=Object.values(items).filter(i=>i.type=='table');
+  const t=Object.values(items).filter(i=>i.type=='table'&&!i.bare);
   const n=t.reduce((a,i)=>a+Object.keys(i.seats||{}).length,0);
   $('info').textContent=`תפוסים ${n} מתוך ${t.length*5}`+(db?'':' (נשמר בדפדפן זה בלבד)');
 }
@@ -98,6 +104,8 @@ function draw(){
   const q=$('q').value.trim();
   Object.values(items).forEach(snap);
   let h='<rect x="0" y="0" width="1000" height="3000" style="fill:var(--room);stroke:var(--ink);stroke-width:10"/>';
+  for(let k=0;k<20;k++)for(const x of[-45,1045])h+=`<text x="${x}" y="${100+k*148}" font-size="44">${k+1}</text>`;
+  [['א',830],['ב',500],['ג',170]].forEach(([t,x])=>h+=`<text x="${x}" y="-25" font-size="52">${t}</text>`);
   const order={square:0,pic:1,table:2,pillar:3};
   Object.entries(items).filter(a=>a[1].type!='gone').sort((a,b)=>order[a[1].type]-order[b[1].type]).forEach(([id,i])=>{
     const s=num(i.s)||1,r=num(i.r);
@@ -108,10 +116,11 @@ function draw(){
     if(i.type=='table'){
       const a=r*Math.PI/180,rt=(x,y)=>[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)];
       h+=`<rect class="body" x="-142" y="-44" width="284" height="32" rx="6" transform="rotate(${r})" style="fill:var(--table)"/>`;
-      SEATS.forEach((p,n)=>{
-        const [x,y]=rt(...p),P=(i.seats||{})[n],hit=q&&P&&P.name.includes(q);
-        h+=`<circle data-seat="${n}" cx="${x}" cy="${y}" r="26" style="fill:${P?DEPS[P.dep]||'#7d6a5c':n==4?'var(--table)':'var(--room)'};stroke:${hit?'#f5b400':'var(--line)'};stroke-width:${hit?10:3};stroke-dasharray:${n==4?'7 5':'none'}"/>`;
+      (i.bare?[]:SEATS).forEach((p,n)=>{
+        const [x,y]=rt(...p),P=(i.seats||{})[n],fq=q.startsWith('פנוי'),hit=fq?!P&&n<4:q&&P&&P.name.includes(q);
+        h+=`<circle data-seat="${n}" cx="${x}" cy="${y}" r="26" style="fill:${hit&&!P?'#ffd23f':P?DEPS[P.dep]||'#7d6a5c':n==4?'var(--table)':'var(--room)'};stroke:${hit?'#f5b400':'var(--line)'};stroke-width:${hit?10:3};stroke-dasharray:${n==4?'7 5':'none'}"/>`;
         h+=P?`<text x="${x}" y="${y+4}" font-size="14" style="fill:#fff">${esc(P.name.split(' ')[0].slice(0,7))}</text>`:n==4?`<text x="${x}" y="${y+5}" font-size="14">ספייר</text>`:`<text x="${x}" y="${y+6}" font-size="17">${n+1}</text>`;
+        if(P&&P.q)h+=`<circle cx="${x+18}" cy="${y-18}" r="14" style="fill:#ffd23f;stroke:#4a2f22;stroke-width:3"/><text x="${x+18}" y="${y-11}" font-size="22" font-weight="700" style="fill:#4a2f22">?</text>`;
       });
     }
     h+='</g>';
@@ -186,13 +195,6 @@ svg.addEventListener('contextmenu',e=>{
   m.onclick=ev=>{m.hidden=true;pick(g.dataset.id,n,ev.clientX,ev.clientY,true)};
 });
 addEventListener('keydown',e=>{if(e.key=='Escape'){$('menu').hidden=true;if(carry)endCarry()}});
-$('back').onclick=()=>{
-  const i=items[seat.id],n=[0,1,2,3].find(k=>!person(seat.id,k)),name=$('name').value.trim();
-  if(!i||n==null||!name)return;
-  keep(seat.id,'הוחזר למושב '+(n+1));
-  i.seats={...i.seats,[n]:{name,phone:$('phone').value.trim(),dep:$('dep').value}};delete i.seats[4];
-  persist(seat.id);dlg.close();draw();if(!db)count();
-};
 const P=new Map();let moved=0,down=null;
 svg.onpointerdown=e=>{
   ptype=e.pointerType;$('menu').hidden=true;
@@ -236,9 +238,7 @@ svg.onpointerup=svg.onpointercancel=e=>{
   else if(!edit&&moved<6&&e.type=='pointerup'&&down&&down.seat!=null){
     seat={id:down.id,n:down.seat};const p=(items[seat.id].seats||{})[seat.n]||{};
     $('ttl').textContent='מקום '+(+seat.n+1);$('name').value=p.name||'';$('phone').value=p.phone||'';$('dep').value=p.dep||'ישראלית';
-    $('clear').hidden=!p.name;
-    const free=[0,1,2,3].some(k=>!person(seat.id,k));
-    $('back').hidden=!(seat.n==4&&p.name);$('back').disabled=!free;$('back').textContent=free?'החזר למושב פנוי':'אין מושב פנוי בשולחן';
+    $('clear').hidden=!p.name;$('unk').checked=!!p.q;
     const other=(items[seat.id].seats||{})[4];
     $('spareRow').hidden=seat.n==4;$('spare').checked=false;$('spare').disabled=!!other;
     $('spareTxt').textContent=other?'מושב ספייר [5] תפוס: '+other.name:'הושב במושב ספייר [5]';
@@ -253,11 +253,11 @@ function setSeat(p){
   if(i){keep(seat.id,p?'נשמר':'המקום פונה');i.seats={...i.seats};if(p)i.seats[seat.n]=p;else delete i.seats[seat.n];persist(seat.id)}
   dlg.close();draw();if(!db)count();
 }
-$('save').onclick=()=>{const name=$('name').value.trim();if(!name)return $('name').focus();setSeat({name,phone:$('phone').value.trim(),dep:$('dep').value})};
+$('save').onclick=()=>{const name=$('name').value.trim();if(!name)return $('name').focus();setSeat({name,phone:$('phone').value.trim(),dep:$('dep').value,q:$('unk').checked})};
 $('spare').onchange=()=>{
   const name=$('name').value.trim(),i=items[seat.id];
   if(!name||!i){$('spare').checked=false;$('name').focus();return}
-  keep(seat.id,'הועבר למושב ספייר');i.seats={...i.seats,4:{name,phone:$('phone').value.trim(),dep:$('dep').value}};
+  keep(seat.id,'הועבר למושב ספייר');i.seats={...i.seats,4:{name,phone:$('phone').value.trim(),dep:$('dep').value,q:$('unk').checked}};
   delete i.seats[seat.n];persist(seat.id);dlg.close();draw();if(!db)count();
 };
 $('clear').onclick=()=>setSeat(null);$('cancel').onclick=()=>dlg.close();
@@ -266,15 +266,24 @@ $('name').onkeydown=$('phone').onkeydown=e=>{if(e.key=='Enter')$('save').click()
 function mode(v){if(carry)endCarry();$('menu').hidden=true;edit=v;sel=null;$('tools').hidden=!v;$('mEdit').className=v?'on':'';$('mView').className=v?'':'on';draw()}
 $('mView').onclick=()=>mode(false);$('mEdit').onclick=()=>mode(true);
 $('zin').onclick=()=>zoom(.65,null,true);$('zout').onclick=()=>zoom(1.5,null,true);
-$('fit').onclick=()=>{go({x:-40,y:-40,w:1080,h:3080})};
+$('fit').onclick=()=>{go({x:-90,y:-90,w:1180,h:3130})};
+function showFree(){
+  draw();go({x:-90,y:-90,w:1180,h:3130});
+  const n=Object.values(items).filter(i=>i.type=='table'&&!i.bare).reduce((a,i)=>a+[0,1,2,3].filter(k=>!(i.seats||{})[k]).length,0);
+  $('info').textContent=n+' מקומות פנויים (בצהוב)';
+}
+$('free').onclick=()=>{const on=$('q').value!='פנוי';$('q').value=on?'פנוי':'';if(on)showFree();else{draw();count()}};
 $('q').oninput=()=>{
   const q=$('q').value.trim();
+  if(q.startsWith('פנוי'))return showFree();
   const f=q&&Object.values(items).find(i=>Object.values(i.seats||{}).some(p=>p.name.includes(q)));
   if(f)vb={x:f.x-250,y:f.y-250,w:500,h:500};draw();
 };
 function add(type,x,y){const id=uid();items[id]={type,x:Math.round(x),y:Math.round(y),r:0,s:1};snap(items[id]);persist(id);return id}
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{if(!ready)return;sel=add(b.dataset.add,vb.x+vb.w/2,vb.y+vb.h/2);draw()});
 function change(fn){if(items[sel]){fn(items[sel]);persist(sel);draw()}}
+$('bare').onclick=()=>change(i=>{if(i.type!='table')return;
+  if(Object.keys(i.seats||{}).length)return toast('קודם צריך לפנות את השולחן');i.bare=!i.bare});
 $('rot').onclick=()=>change(i=>i.r=(num(i.r)+90)%360);
 $('big').onclick=()=>change(i=>{if(i.type!='table')i.s=Math.min(4,(i.s||1)*1.2)});
 $('small').onclick=()=>change(i=>{if(i.type!='table')i.s=Math.max(.4,(i.s||1)/1.2)});
@@ -316,8 +325,48 @@ $('reset').onclick=()=>{
   ids.forEach(persist);draw();if(!db)count();
   toast('השולחנות חזרו לסידור ההתחלתי',()=>{ids.forEach(id=>{if(before[id])items[id]=before[id];else delete items[id];persist(id)})});
 };
+for(const [t,c] of [...Object.entries(DEPS),['זמני / לא ידוע ?','#ffd23f'],['ספייר','var(--table)']]){
+  const e=document.createElement('span'),dot=document.createElement('i');dot.style.background=c;e.append(dot,t);$('legend').append(e)}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+function listBlocks(){
+  const out=[];
+  [['טור ימני',830],['טור אמצעי',500],['טור שמאלי',170]].forEach(([title,x])=>{
+    const tables=Object.values(items).filter(i=>i.type=='table'&&!i.bare&&i.x==x&&Object.keys(i.seats||{}).length).sort((a,b)=>a.y-b.y),used={};
+    tables.forEach((t,k)=>{
+      const row=Math.min(20,Math.max(1,Math.round((t.y-85)/148)+1));used[row]=(used[row]||0)+1;
+      const lines=[];
+      if(!k)lines.push([title,44,true]);
+      lines.push(['שורה '+row+(used[row]>1?` (שולחן ${used[row]})`:''),32,true]);
+      for(let n=0;n<5;n++){const p=t.seats[n];if(p)lines.push([`מושב ${n+1}${n==4?' (ספייר)':''}: ${p.name}${p.q?' (?)':''}`,28,false])}
+      out.push(lines);
+    });
+  });
+  return out;
+}
+$('pdf').onclick=async()=>{
+  const blocks=listBlocks();
+  if(!blocks.length)return toast('אין עדיין אנשים משובצים');
+  if(!window.jspdf)return toast('אין חיבור לאינטרנט, נסה שוב');
+  const doc=new window.jspdf.jsPDF({unit:'px',format:[620,877],compress:true});
+  let c,g,y,pages=0;
+  const flush=()=>{if(!c)return;if(pages++)doc.addPage([620,877]);doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',0,0,620,877)};
+  const page=()=>{flush();c=document.createElement('canvas');c.width=1240;c.height=1754;g=c.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,1240,1754);g.fillStyle='#000';g.direction='rtl';g.textAlign='right';y=90};
+  page();
+  blocks.forEach(lines=>{
+    if(y+lines.reduce((a,l)=>a+l[1]*1.5,0)>1690)page();
+    lines.forEach(([t,size,bold])=>{y+=size*1.5;g.font=`${bold?'bold ':''}${size}px Arial,sans-serif`;g.fillText(t,1150,y,1060)});
+    y+=22;
+  });
+  flush();
+  const file=new File([doc.output('blob')],'seating-list.pdf',{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia('(pointer:coarse)').matches){
+    try{await navigator.share({files:[file]});return}catch(e){if(e.name=='AbortError')return}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+};
 (async()=>{
-  vb={x:-20,y:-20,w:1040,h:1040*(svg.clientHeight||600)/(svg.clientWidth||390)};
+  vb={x:-80,y:-80,w:1160,h:1160*(svg.clientHeight||600)/(svg.clientWidth||390)};
   draw();
   try{db=window.claude?await window.claude.use('db'):null}catch(e){}
   if(!db){try{items=JSON.parse(localStorage.getItem('room'))||{}}catch(e){}items=merge(items);ready=true;draw();count();return}
