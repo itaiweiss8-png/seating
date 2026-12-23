@@ -56,7 +56,8 @@ svg circle[data-seat]{filter:drop-shadow(2px 3px 0 #4a2f2255)}
 </div>
 <div class="bar" id="tools" hidden>
 <button data-add="table">+ שולחן</button><button data-add="pillar">+ עמוד תמך</button><button data-add="square">+ ריבוע</button><button data-add="pic">+ תמונה</button>
-<button id="bk">גיבוי</button><button id="rs">שחזור</button><input id="file" type="file" accept=".json" hidden>
+<button id="bk">גיבוי</button><button id="rs">טען גיבוי</button><input id="file" type="file" accept=".json" hidden>
+<button id="reset">שחזור</button>
 <span id="selTools" hidden><button id="rot">סובב</button> <button id="big">הגדל</button> <button id="small">הקטן</button> <button id="del">מחק</button></span>
 </div>
 <svg id="svg"></svg>
@@ -294,6 +295,26 @@ $('file').onchange=async e=>{
     if(confirm('להחליף את כל החדר בנתוני הגיבוי?')){items=d;sel=null;localStorage.setItem('room',JSON.stringify(items));draw();count()}
   }catch(x){$('info').textContent='קובץ הגיבוי לא תקין'}
   e.target.value='';
+};
+let resetArm=0;
+$('reset').onclick=()=>{
+  if(!ready)return;
+  if(Date.now()-resetArm>4000){resetArm=Date.now();toast('לחץ שוב על "שחזור" לאישור');return}
+  resetArm=0;sel=null;
+  const before=JSON.parse(JSON.stringify(items)),slots={};
+  [830,500,170].forEach((x,c)=>{for(let k=0;k<20;k++)slots[`d${c}_${k}`]={x,y:85+k*148}});
+  const put=(id,s)=>{items[id]={...items[id],x:s.x,y:s.y,r:0}};
+  const pool=Object.keys(items).filter(id=>id[0]!='d'&&items[id].type=='table'),free=[];
+  for(const id in slots){if(items[id]&&items[id].type=='table')put(id,slots[id]);else free.push(id)}
+  const dist=(t,s)=>Math.hypot(items[t].x-slots[s].x,items[t].y-slots[s].y);
+  const used=new Set();
+  pool.flatMap(t=>free.map(s=>[dist(t,s),t,s])).sort((a,b)=>a[0]-b[0]).forEach(([,t,s])=>{
+    if(used.has(t)||used.has(s))return;used.add(t);used.add(s);put(t,slots[s])});
+  free.filter(s=>!used.has(s)).forEach(s=>items[s]={type:'table',...slots[s],r:0,s:1});
+  pool.filter(t=>!used.has(t)&&!Object.keys(items[t].seats||{}).length).forEach(t=>delete items[t]);
+  const ids=[...new Set([...Object.keys(before),...Object.keys(items)])].filter(id=>JSON.stringify(before[id])!=JSON.stringify(items[id]));
+  ids.forEach(persist);draw();if(!db)count();
+  toast('השולחנות חזרו לסידור ההתחלתי',()=>{ids.forEach(id=>{if(before[id])items[id]=before[id];else delete items[id];persist(id)})});
 };
 (async()=>{
   vb={x:-20,y:-20,w:1040,h:1040*(svg.clientHeight||600)/(svg.clientWidth||390)};
